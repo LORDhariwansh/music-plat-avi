@@ -10,6 +10,8 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "db:seed": "tsx src/lib/db/run-seed.ts",
+    "db:cleanup": "tsx scripts/cleanup-dummy-data.ts",
+    "seed:qa": "tsx scripts/seed-qa.ts",
     "supabase:migrate": "tsx scripts/supabase-migrate.ts",
     "test:e2e": "tsx scripts/verify-flows.ts"
   },

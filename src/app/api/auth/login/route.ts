@@ -84,5 +84,5 @@ export async function POST(req: Request) {
     },
   });
 
-  return attachSessionCookie(res, rawToken, expiresAt);
+  return attachSessionCookie(res, rawToken, expiresAt, req);
 }

@@ -26,16 +26,16 @@ export function SiteFooter() {
             <ul className="space-y-2 text-sm text-[#584F6E]">
               <li><Link href="/teachers" className="hover:text-[#7954E8] font-medium">Find Teachers</Link></li>
               <li><Link href="/onboarding" className="hover:text-[#7954E8] font-medium">Student Onboarding</Link></li>
-              <li><Link href="/classroom/room_studio_live_01" className="hover:text-[#7954E8] font-medium">Preview Live Studio</Link></li>
-              <li><Link href="/student" className="hover:text-[#7954E8] font-medium">Student Hub</Link></li>
+              <li><Link href="/auth/register" className="hover:text-[#7954E8] font-medium">Start Free Trial</Link></li>
+              <li><Link href="/student/dashboard" className="hover:text-[#7954E8] font-medium">Student Dashboard</Link></li>
             </ul>
           </div>
           <div>
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#C82A46] mb-3">Educators</h3>
             <ul className="space-y-2 text-sm text-[#584F6E]">
               <li><Link href="/apply-teacher" className="hover:text-[#7954E8] font-medium">Apply to Teach</Link></li>
-              <li><Link href="/teacher" className="hover:text-[#7954E8] font-medium">Teacher Studio</Link></li>
-              <li><Link href="/admin" className="hover:text-[#7954E8] font-medium">Admin Console</Link></li>
+              <li><Link href="/teacher/dashboard" className="hover:text-[#7954E8] font-medium">Teacher Studio</Link></li>
+              <li><Link href="/auth/login" className="hover:text-[#7954E8] font-medium">Sign in</Link></li>
             </ul>
           </div>
           <div>
@@ -51,7 +51,7 @@ export function SiteFooter() {
         <div className="border-t border-[#F4ECE1] py-5 px-4 sm:px-6 bg-[#FFF9F1]/60">
           <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#786F8C]">
             <span>© {new Date().getFullYear()} {BRAND_CONFIG.name}. Made for musicians everywhere.</span>
-            <span>LiveKit · Stripe Connect · Razorpay · Web MIDI & Audio AI ready</span>
+            <span>WebRTC · LiveKit · Supabase · Stripe Connect · Razorpay · Web MIDI</span>
           </div>
         </div>
       </div>

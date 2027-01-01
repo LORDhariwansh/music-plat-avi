@@ -13,8 +13,16 @@ export interface RoomRealtimeEvent {
     | "recording_consent"
     | "material"
     | "class_ended"
-    | "sheet_highlight";
+    | "sheet_highlight"
+    | "rtc_join"
+    | "rtc_offer"
+    | "rtc_answer"
+    | "rtc_ice"
+    | "rtc_leave"
+    | "rtc_peer_state";
   roomId: string;
+  toUserId?: string;
+  fromUserId?: string;
   payload: unknown;
   sentAt: string;
 }

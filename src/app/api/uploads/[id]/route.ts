@@ -32,11 +32,19 @@ export async function GET(
     if (!user) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401 });
     }
+    const hasBookingWithOwner =
+      file.purpose === "material"
+        ? Boolean(
+            db
+              .prepare("SELECT 1 FROM class_bookings WHERE teacher_id = ? AND student_id = ? LIMIT 1")
+              .get(file.owner_id, user.id)
+          )
+        : false;
     const isAllowed =
       user.id === file.owner_id ||
       user.role === "admin" ||
       (user.role === "teacher" && file.purpose === "practice_submission") ||
-      file.purpose === "material";
+      (file.purpose === "material" && (user.role === "teacher" || hasBookingWithOwner));
     if (!isAllowed) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }

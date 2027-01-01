@@ -76,38 +76,40 @@ export function createSessionForUser(
   return { rawToken, expiresAt };
 }
 
-function shouldUseSecureCookie(): boolean {
+function shouldUseSecureCookie(req?: Request): boolean {
   if (process.env.FORCE_SECURE_COOKIE === "true") return true;
   if (process.env.FORCE_SECURE_COOKIE === "false") return false;
+  if (req?.headers.get("x-forwarded-proto") === "https") return true;
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || "";
   if (appUrl.startsWith("https://")) return true;
-  return process.env.NODE_ENV === "production" && appUrl !== "" && !appUrl.includes("localhost") && !appUrl.includes("127.0.0.1");
+  return Boolean(process.env.VERCEL);
 }
 
 export function attachSessionCookie(
   res: NextResponse,
   rawToken: string,
-  expiresAt: string
+  expiresAt: string,
+  req?: Request
 ): NextResponse {
   res.cookies.set({
     name: SESSION_COOKIE_NAME,
     value: rawToken,
     httpOnly: true,
     sameSite: "lax",
-    secure: shouldUseSecureCookie(),
+    secure: shouldUseSecureCookie(req),
     path: "/",
     expires: new Date(expiresAt),
   });
   return res;
 }
 
-export function clearSessionCookie(res: NextResponse): NextResponse {
+export function clearSessionCookie(res: NextResponse, req?: Request): NextResponse {
   res.cookies.set({
     name: SESSION_COOKIE_NAME,
     value: "",
     httpOnly: true,
     sameSite: "lax",
-    secure: shouldUseSecureCookie(),
+    secure: shouldUseSecureCookie(req),
     path: "/",
     maxAge: 0,
   });
@@ -199,6 +201,6 @@ export function getClientIp(req: Request): string {
 }
 
 export function isDevDemoAccountsEnabled(): boolean {
-  if (process.env.ENABLE_DEV_DEMO_ACCOUNTS === "false") return false;
-  return process.env.NODE_ENV !== "production" || process.env.ENABLE_DEV_DEMO_ACCOUNTS === "true";
+  // Passwordless demo accounts are disabled across all environments; QA accounts use real login.
+  return false;
 }

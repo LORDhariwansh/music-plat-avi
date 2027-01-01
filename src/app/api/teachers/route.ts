@@ -146,6 +146,12 @@ export async function GET(req: Request) {
   else if (sort === "students") teachers.sort((a, b) => b.total_students - a.total_students);
   else teachers.sort((a, b) => b.avg_rating - a.avg_rating || b.review_count - a.review_count);
 
+  const page = Math.max(1, Number(url.searchParams.get("page") || 1) || 1);
+  const limit = Math.min(48, Math.max(1, Number(url.searchParams.get("limit") || 12) || 12));
+  const total = teachers.length;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const pagedTeachers = teachers.slice((page - 1) * limit, page * limit);
+
   // Also include upcoming public group classes
   const groupClasses = db
     .prepare(`
@@ -159,5 +165,12 @@ export async function GET(req: Request) {
     `)
     .all();
 
-  return NextResponse.json({ teachers, groupClasses, total: teachers.length });
+  return NextResponse.json({
+    teachers: pagedTeachers,
+    groupClasses,
+    total,
+    page,
+    limit,
+    totalPages,
+  });
 }

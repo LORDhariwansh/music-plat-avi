@@ -28,6 +28,9 @@ function daysAgoDate(days: number): string {
 }
 
 export function seedDatabase(db: DatabaseSync): void {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Legacy dummy seedDatabase() is permanently disabled in production. Use scripts/seed-qa.ts for staging QA accounts.");
+  }
   const insertInstrument = db.prepare(
     `INSERT OR IGNORE INTO instruments (id, name, category, chord_engine_support, icon_key) VALUES (?, ?, ?, ?, ?)`
   );

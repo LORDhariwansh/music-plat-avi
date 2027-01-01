@@ -72,7 +72,7 @@ export async function POST(req: Request) {
     category: "homework",
     title: "Practice recording submitted",
     body: `${auth.user.full_name} submitted work for "${String(hw.title)}".`,
-    linkUrl: "/teacher?tab=students",
+    linkUrl: "/teacher/dashboard?tab=students",
   }).catch(() => {});
 
   return NextResponse.json({ id: subId, ok: true }, { status: 201 });

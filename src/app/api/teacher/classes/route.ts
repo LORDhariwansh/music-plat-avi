@@ -88,7 +88,7 @@ export async function POST(req: Request) {
       id, room_id, mode, teacher_id, student_id, instrument, title,
       is_demo, is_free_demo, scheduled_start_utc, duration_mins, student_timezone,
       teacher_timezone, status, price_cents, currency, idempotency_key, meeting_provider
-    ) VALUES (?, ?, 'private', ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, 'confirmed', ?, ?, ?, 'sandbox')
+    ) VALUES (?, ?, 'private', ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, 'confirmed', ?, ?, ?, 'webrtc_mesh')
   `).run(
     bid,
     roomId,

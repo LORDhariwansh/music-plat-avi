@@ -32,5 +32,5 @@ export async function DELETE(req: Request) {
     entityId: uid,
   });
 
-  return clearSessionCookie(NextResponse.json({ ok: true, message: "Account anonymized and sessions revoked." }));
+  return clearSessionCookie(NextResponse.json({ ok: true, message: "Account anonymized and sessions revoked." }), req);
 }

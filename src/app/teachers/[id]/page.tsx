@@ -239,7 +239,7 @@ export default function TeacherProfilePage() {
                   <p className="text-white/90 font-medium text-sm">{teacher.headline}</p>
                   <div className="flex flex-wrap items-center gap-4 text-xs text-white/85 pt-1">
                     <span className="inline-flex items-center gap-1 font-mono font-bold text-[#FFD45C]">
-                      <Star size={14} weight="fill" /> {teacher.avg_rating.toFixed(2)} ({teacher.review_count} reviews)
+                      <Star size={14} weight="fill" /> {teacher.review_count > 0 ? `${teacher.avg_rating.toFixed(2)} (${teacher.review_count} reviews)` : "New educator"}
                     </span>
                     <span className="inline-flex items-center gap-1"><Globe size={14} /> {teacher.country_code} · {teacher.timezone}</span>
                     <span className="inline-flex items-center gap-1"><Users size={14} /> {teacher.total_students} students</span>
@@ -368,7 +368,15 @@ export default function TeacherProfilePage() {
                 </div>
               )}
 
-              {!bookingResult ? (
+              {user?.role === "teacher" ? (
+                <div className="rounded-2xl bg-[#FFF9F1] border border-[#EDE3D5] p-4 text-sm text-[#584F6E] space-y-3">
+                  <p className="font-semibold text-[#29243A]">You are signed in as a teacher.</p>
+                  <p className="text-xs">Student demo booking is disabled for educator accounts.</p>
+                  <Link href="/teacher/dashboard" className="block w-full text-center py-2.5 rounded-full bg-[#29243A] text-[#42D6C3] text-xs font-bold">
+                    Return to Teacher Studio
+                  </Link>
+                </div>
+              ) : !bookingResult ? (
                 <div className="space-y-4">
                   <div className="grid grid-cols-2 gap-1.5 p-1 rounded-full bg-[#F2EDFF]">
                     <button type="button" onClick={() => setBookingType("demo")} className={`py-2 rounded-full text-xs font-bold cursor-pointer transition ${bookingType === "demo" ? "bg-[#7954E8] text-white shadow-xs" : "text-[#5030AD]"}`}>
@@ -484,8 +492,8 @@ export default function TeacherProfilePage() {
                     <Link href={`/classroom/${bookingResult.booking.room_id}`} className="w-full text-center py-3 rounded-full bg-[#7954E8] hover:bg-[#5030AD] text-white text-sm font-bold">
                       Enter Live Studio
                     </Link>
-                    <Link href="/student" className="w-full text-center py-2.5 rounded-full border border-[#DFD5FF] text-[#5030AD] text-xs font-bold">
-                      View in Student Hub
+                    <Link href="/student/dashboard" className="w-full text-center py-2.5 rounded-full border border-[#DFD5FF] text-[#5030AD] text-xs font-bold">
+                      View in Student Dashboard
                     </Link>
                     <button type="button" onClick={resetBooking} className="text-xs font-bold text-[#7954E8] underline cursor-pointer">Book another slot</button>
                   </div>

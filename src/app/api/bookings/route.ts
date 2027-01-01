@@ -186,16 +186,72 @@ export async function POST(req: Request) {
   const totalCents = taxableBase + taxCents;
 
   const bookingId = newId("bkg");
+  const paymentId = newId("pay");
 
-  // Transactional creation
+  // Prepare payment intent BEFORE reserving the slot so a missing payment gateway
+  // never leaves an orphaned pending_payment booking holding the teacher's slot.
+  let intent: Awaited<ReturnType<typeof createCheckoutIntent>> | null = null;
+  if (!isFreeDemo) {
+    try {
+      intent = await createCheckoutIntent({
+        paymentId,
+        idempotencyKey: `pay_${input.idempotencyKey}`,
+        amountCents: totalCents,
+        currency: targetCurrRow.code,
+        description: title,
+        customerEmail: auth.user.email,
+        countryCode: auth.user.country_code,
+      });
+    } catch (err) {
+      return NextResponse.json(
+        {
+          error:
+            err instanceof Error
+              ? err.message
+              : "Payment processor is currently unavailable.",
+        },
+        { status: 503 }
+      );
+    }
+  }
+
+  // Transactional creation with double-booking overlap prevention
   db.exec("BEGIN IMMEDIATE");
   try {
+    if (input.mode === "private") {
+      const startMs = new Date(scheduledStartUtc).getTime();
+      const endMs = startMs + durationMins * 60_000;
+      if (Number.isNaN(startMs)) {
+        db.exec("ROLLBACK");
+        return NextResponse.json({ error: "Invalid scheduledStartUtc timestamp" }, { status: 400 });
+      }
+      const existingSlots = db
+        .prepare(
+          `SELECT id, scheduled_start_utc, duration_mins
+           FROM class_bookings
+           WHERE teacher_id = ? AND status IN ('pending_payment','confirmed','in_progress')`
+        )
+        .all(input.teacherId) as { id: string; scheduled_start_utc: string; duration_mins: number }[];
+      const hasConflict = existingSlots.some((s) => {
+        const sStart = new Date(s.scheduled_start_utc).getTime();
+        const sEnd = sStart + Number(s.duration_mins || 60) * 60_000;
+        return startMs < sEnd && endMs > sStart;
+      });
+      if (hasConflict) {
+        db.exec("ROLLBACK");
+        return NextResponse.json(
+          { error: "That time slot is already booked for this teacher. Please pick another time." },
+          { status: 409 }
+        );
+      }
+    }
+
     db.prepare(`
       INSERT INTO class_bookings (
         id, room_id, mode, teacher_id, student_id, group_class_id, instrument, title,
         is_demo, is_free_demo, scheduled_start_utc, duration_mins, student_timezone,
         teacher_timezone, status, price_cents, currency, idempotency_key, meeting_provider
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sandbox')
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'webrtc_mesh')
     `).run(
       bookingId,
       roomId,
@@ -283,7 +339,7 @@ export async function POST(req: Request) {
       category: "booking",
       title: "New introductory demo booked",
       body: `${auth.user.full_name} booked a free intro demo.`,
-      linkUrl: "/teacher",
+      linkUrl: "/teacher/dashboard?tab=classes",
     }).catch(() => {});
 
     const booking = db.prepare("SELECT * FROM class_bookings WHERE id = ?").get(bookingId);
@@ -296,17 +352,10 @@ export async function POST(req: Request) {
     }, { status: 201 });
   }
 
-  // Paid booking: create pending payment row and checkout intent (booking NOT released until webhook!)
-  const paymentId = newId("pay");
-  const intent = await createCheckoutIntent({
-    paymentId,
-    idempotencyKey: `pay_${input.idempotencyKey}`,
-    amountCents: totalCents,
-    currency: targetCurrRow.code,
-    description: title,
-    customerEmail: auth.user.email,
-    countryCode: auth.user.country_code,
-  });
+  // Paid booking: record pending payment row and checkout intent (booking NOT released until webhook!)
+  if (!intent) {
+    return NextResponse.json({ error: "Payment intent unavailable." }, { status: 503 });
+  }
 
   db.prepare(`
     INSERT INTO payments (

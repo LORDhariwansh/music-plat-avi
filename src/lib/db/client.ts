@@ -3,7 +3,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { SQLITE_MIGRATION_SQL } from "./migrations";
-import { seedDatabase } from "./seed";
+import { seedReferenceCatalogs } from "./referenceSeed";
 
 let cachedDb: DatabaseSync | null = null;
 
@@ -41,13 +41,8 @@ export function getDb(): DatabaseSync {
     );
   }
 
-  const userCount = db
-    .prepare("SELECT COUNT(*) as cnt FROM users")
-    .get() as { cnt: number };
-
-  if (userCount.cnt === 0) {
-    seedDatabase(db);
-  }
+  // Always ensure essential reference catalogs exist (never auto-seed dummy accounts)
+  seedReferenceCatalogs(db);
 
   cachedDb = db;
   return db;

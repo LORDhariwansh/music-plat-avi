@@ -147,5 +147,5 @@ export async function POST(req: Request) {
     { status: 201 }
   );
 
-  return attachSessionCookie(res, rawToken, expiresAt);
+  return attachSessionCookie(res, rawToken, expiresAt, req);
 }

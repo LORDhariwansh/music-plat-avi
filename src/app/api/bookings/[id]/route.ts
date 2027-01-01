@@ -49,6 +49,30 @@ export async function PATCH(
       metadata: { reason: parsed.data.reason },
     });
   } else if (parsed.data.action === "reschedule" && parsed.data.newStartUtc) {
+    const newStartMs = new Date(parsed.data.newStartUtc).getTime();
+    if (Number.isNaN(newStartMs)) {
+      return NextResponse.json({ error: "Invalid reschedule timestamp" }, { status: 400 });
+    }
+    const newEndMs = newStartMs + Number(booking.duration_mins || 60) * 60_000;
+    const otherSlots = db
+      .prepare(
+        `SELECT id, scheduled_start_utc, duration_mins
+         FROM class_bookings
+         WHERE teacher_id = ? AND id != ? AND status IN ('pending_payment','confirmed','in_progress')`
+      )
+      .all(String(booking.teacher_id), id) as { id: string; scheduled_start_utc: string; duration_mins: number }[];
+    const conflict = otherSlots.some((s) => {
+      const sStart = new Date(s.scheduled_start_utc).getTime();
+      const sEnd = sStart + Number(s.duration_mins || 60) * 60_000;
+      return newStartMs < sEnd && newEndMs > sStart;
+    });
+    if (conflict) {
+      return NextResponse.json(
+        { error: "Cannot reschedule: overlapping lesson already exists for this teacher." },
+        { status: 409 }
+      );
+    }
+
     db.prepare(
       "UPDATE class_bookings SET scheduled_start_utc = ?, updated_at = datetime('now') WHERE id = ?"
     ).run(parsed.data.newStartUtc, id);
@@ -60,7 +84,7 @@ export async function PATCH(
       category: "reschedule",
       title: "Lesson rescheduled",
       body: `"${String(booking.title)}" moved to ${parsed.data.newStartUtc}.`,
-      linkUrl: auth.user.id === String(booking.student_id) ? "/teacher" : "/student",
+      linkUrl: auth.user.id === String(booking.student_id) ? "/teacher/dashboard?tab=classes" : "/student/dashboard?tab=bookings",
     }).catch(() => {});
   }
 

@@ -192,7 +192,7 @@ export function settleConfirmedPayment(params: {
       category: "payment",
       title: "Payment confirmed",
       body: `Your booking payment (${String(payment.currency)} ${(Number(payment.total_cents) / 100).toFixed(2)}) is confirmed.`,
-      linkUrl: "/student",
+      linkUrl: "/student/dashboard?tab=billing",
     }).catch(() => {});
 
     if (teacherId) {
@@ -201,7 +201,7 @@ export function settleConfirmedPayment(params: {
         category: "booking",
         title: "New confirmed lesson booking",
         body: "A student completed payment for an upcoming lesson.",
-        linkUrl: "/teacher",
+        linkUrl: "/teacher/dashboard?tab=classes",
       }).catch(() => {});
     }
 

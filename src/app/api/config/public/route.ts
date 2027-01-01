@@ -27,7 +27,7 @@ export async function GET() {
           ? "livekit"
           : process.env.VIDEO_PROVIDER === "agora" && process.env.AGORA_APP_ID
           ? "agora"
-          : "sandbox",
+          : "webrtc_mesh",
       paymentProvider: process.env.STRIPE_SECRET_KEY
         ? "stripe"
         : process.env.RAZORPAY_KEY_ID

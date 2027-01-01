@@ -226,10 +226,10 @@ export default function HomePage() {
                 </p>
               </div>
               <Link
-                href="/classroom/room_studio_live_01"
+                href="/teachers"
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#42D6C3] hover:bg-[#34C4B2] text-[#142F2C] font-bold text-sm w-fit transition"
               >
-                Enter Studio Preview
+                Explore Verified Teachers
                 <ArrowRight size={15} weight="bold" />
               </Link>
             </div>
@@ -295,7 +295,17 @@ export default function HomePage() {
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {featuredTeachers.length === 0 ? (
+            <div className="rounded-3xl bg-white border-2 border-dashed border-[#DFD5FF] p-10 text-center space-y-3">
+              <div className="text-3xl">🎶</div>
+              <h3 className="font-display text-xl font-extrabold text-[#29243A]">Verified educators are onboarding now</h3>
+              <p className="text-sm text-[#584F6E] max-w-md mx-auto">Only auditioned and approved instructors appear in the marketplace.</p>
+              <Link href="/apply-teacher" className="inline-block px-5 py-2.5 rounded-full bg-[#7954E8] text-white text-sm font-bold">
+                Apply to teach
+              </Link>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {featuredTeachers.map((t) => {
               const name = String(t.full_name);
               return (
@@ -320,7 +330,7 @@ export default function HomePage() {
                       </div>
                       <ColorBadge variant="yellow" className="font-mono">
                         <Star size={12} weight="fill" className="text-[#F59E0B]" />
-                        {Number(t.avg_rating).toFixed(2)}
+                        {Number(t.review_count) > 0 ? Number(t.avg_rating).toFixed(2) : "New"}
                       </ColorBadge>
                     </div>
 
@@ -352,7 +362,8 @@ export default function HomePage() {
                 </Link>
               );
             })}
-          </div>
+            </div>
+          )}
         </section>
 
         {/* Three-Role Banner */}
@@ -384,7 +395,7 @@ export default function HomePage() {
               <p className="text-sm text-white/85 leading-relaxed">
                 Audition rubric scoring, multi-currency tax configs, coupon management, disputes, and full audit trails.
               </p>
-              <Link href="/admin" className="inline-block text-sm font-bold text-[#FFD45C] hover:underline pt-1">
+              <Link href="/admin/dashboard" className="inline-block text-sm font-bold text-[#FFD45C] hover:underline pt-1">
                 Admin console →
               </Link>
             </div>

@@ -18,10 +18,60 @@ export async function POST(
   const ctx = resolveRoomContext(roomId);
   if (!ctx) return NextResponse.json({ error: "Room not found" }, { status: 404 });
 
-  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  const type = String(body.type || "");
   const db = getDb();
   const isHost = auth.user.id === ctx.teacherId || auth.user.role === "admin";
+  const partRow = db
+    .prepare("SELECT admission_status, is_muted_by_host FROM class_participants WHERE room_id = ? AND user_id = ?")
+    .get(roomId, auth.user.id) as
+    | { admission_status: string; is_muted_by_host: number }
+    | undefined;
+
+  const isAuthorized =
+    isHost ||
+    auth.user.id === ctx.studentId ||
+    Boolean(partRow && partRow.admission_status !== "removed");
+
+  if (!isAuthorized) {
+    return NextResponse.json(
+      { error: "Not authorized to send events in this classroom" },
+      { status: 403 }
+    );
+  }
+
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const type = String(body.type || "");
+
+  // Allow WebRTC signaling messages strictly between admitted participants (or waiting participant rtc_join)
+  if (
+    type === "rtc_join" ||
+    type === "rtc_offer" ||
+    type === "rtc_answer" ||
+    type === "rtc_ice" ||
+    type === "rtc_leave" ||
+    type === "rtc_peer_state"
+  ) {
+    const toUserId = body.toUserId ? String(body.toUserId) : undefined;
+    if (partRow?.admission_status === "waiting" && type !== "rtc_join" && !isHost) {
+      return NextResponse.json({ error: "Waiting for host admission" }, { status: 403 });
+    }
+    publishRoomEvent({
+      type,
+      roomId,
+      toUserId,
+      fromUserId: auth.user.id,
+      payload: {
+        ...(typeof body.payload === "object" && body.payload !== null ? (body.payload as Record<string, unknown>) : {}),
+        fromUserId: auth.user.id,
+        fromName: auth.user.full_name,
+        fromRole: isHost ? "host" : "student",
+      },
+    });
+    return NextResponse.json({ ok: true });
+  }
+
+  if (partRow?.admission_status === "waiting" && !isHost) {
+    return NextResponse.json({ error: "Waiting for host admission" }, { status: 403 });
+  }
 
   if (type === "chord") {
     const chordSymbol = String(body.chordSymbol || "").trim();
@@ -38,8 +88,7 @@ export async function POST(
     const timestampSec = Math.max(0, Number(body.timestampSec || 0));
     const isOverride = Boolean(body.isOverride || source === "override");
 
-    // Server guard: reject low-confidence automatic guesses (<0.62) so misleading labels never persist
-    if ((source === "audio_ai") && confidence < 0.62) {
+    if (source === "audio_ai" && confidence < 0.62) {
       return NextResponse.json({ ignored: true, reason: "Confidence below threshold (0.62)" });
     }
     if (!chordSymbol) {
@@ -95,7 +144,7 @@ export async function POST(
       is_override: isOverride ? 1 : 0,
       created_at: new Date().toISOString(),
     };
-    publishRoomEvent({ type: "chord", roomId, payload: eventPayload });
+    publishRoomEvent({ type: "chord", roomId, fromUserId: auth.user.id, payload: eventPayload });
     return NextResponse.json({ chord: eventPayload }, { status: 201 });
   }
 
@@ -108,7 +157,7 @@ export async function POST(
       VALUES (?, ?, ?, ?, ?, ?)
     `).run(id, roomId, auth.user.id, auth.user.full_name, auth.user.role, text);
     const msg = db.prepare("SELECT * FROM classroom_messages WHERE id = ?").get(id);
-    publishRoomEvent({ type: "chat", roomId, payload: msg });
+    publishRoomEvent({ type: "chat", roomId, fromUserId: auth.user.id, payload: msg });
     return NextResponse.json({ message: msg }, { status: 201 });
   }
 
@@ -122,6 +171,7 @@ export async function POST(
     publishRoomEvent({
       type: "hand_raise",
       roomId,
+      fromUserId: auth.user.id,
       payload: { userId: auth.user.id, userName: auth.user.full_name, raised },
     });
     return NextResponse.json({ ok: true, raised });
@@ -133,6 +183,11 @@ export async function POST(
     const action = String(body.action || "");
     if (action === "admit") {
       db.prepare("UPDATE class_participants SET admission_status = 'admitted' WHERE room_id = ? AND user_id = ?").run(roomId, targetUserId);
+      db.prepare(`
+        INSERT INTO class_attendance (id, room_id, user_id, first_joined_at, last_seen_at, status)
+        VALUES (?, ?, ?, datetime('now'), datetime('now'), 'present')
+        ON CONFLICT(room_id, user_id) DO UPDATE SET last_seen_at = datetime('now')
+      `).run(newId("att"), roomId, targetUserId);
     } else if (action === "waiting") {
       db.prepare("UPDATE class_participants SET admission_status = 'waiting' WHERE room_id = ? AND user_id = ?").run(roomId, targetUserId);
     } else if (action === "remove") {
@@ -150,7 +205,12 @@ export async function POST(
          FROM class_participants cp JOIN users u ON u.id = cp.user_id WHERE cp.room_id = ?`
       )
       .all(roomId);
-    publishRoomEvent({ type: "participant", roomId, payload: { participants, targetUserId, action } });
+    publishRoomEvent({
+      type: "participant",
+      roomId,
+      fromUserId: auth.user.id,
+      payload: { participants, targetUserId, action },
+    });
     return NextResponse.json({ ok: true, participants });
   }
 
@@ -163,13 +223,13 @@ export async function POST(
       auth.user.id,
       JSON.stringify(stroke)
     );
-    publishRoomEvent({ type: "whiteboard", roomId, payload: stroke });
+    publishRoomEvent({ type: "whiteboard", roomId, fromUserId: auth.user.id, payload: stroke });
     return NextResponse.json({ ok: true });
   }
 
   if (type === "whiteboard_clear") {
     db.prepare("DELETE FROM whiteboard_strokes WHERE room_id = ?").run(roomId);
-    publishRoomEvent({ type: "whiteboard_clear", roomId, payload: {} });
+    publishRoomEvent({ type: "whiteboard_clear", roomId, fromUserId: auth.user.id, payload: {} });
     return NextResponse.json({ ok: true });
   }
 
@@ -183,7 +243,7 @@ export async function POST(
       VALUES (?, ?, ?, ?, ?, ?)
     `).run(id, roomId, auth.user.id, label, ts, chordSymbol);
     const bm = db.prepare("SELECT * FROM lesson_bookmarks WHERE id = ?").get(id);
-    publishRoomEvent({ type: "bookmark", roomId, payload: bm });
+    publishRoomEvent({ type: "bookmark", roomId, fromUserId: auth.user.id, payload: bm });
     return NextResponse.json({ bookmark: bm }, { status: 201 });
   }
 
@@ -197,7 +257,7 @@ export async function POST(
     const consents = db
       .prepare(`SELECT rc.*, u.full_name FROM recording_consents rc JOIN users u ON u.id = rc.user_id WHERE rc.room_id = ?`)
       .all(roomId);
-    publishRoomEvent({ type: "recording_consent", roomId, payload: consents });
+    publishRoomEvent({ type: "recording_consent", roomId, fromUserId: auth.user.id, payload: consents });
     return NextResponse.json({ consents });
   }
 
@@ -205,6 +265,7 @@ export async function POST(
     publishRoomEvent({
       type: "sheet_highlight",
       roomId,
+      fromUserId: auth.user.id,
       payload: { barIndex: Number(body.barIndex || 0), noteIndex: Number(body.noteIndex || 0) },
     });
     return NextResponse.json({ ok: true });
@@ -215,7 +276,6 @@ export async function POST(
     const teacherNotes = String(body.teacherNotes || "").trim();
     const durationMins = Math.max(1, Number(body.durationMins || ctx.durationMins || 30));
 
-    // Mark booking or group class completed
     const nowIso = new Date().toISOString();
     if (ctx.bookingId) {
       db.prepare("UPDATE class_bookings SET status = 'completed', ended_at = ?, updated_at = ? WHERE id = ?").run(
@@ -227,7 +287,6 @@ export async function POST(
       db.prepare("UPDATE group_classes SET status = 'completed' WHERE id = ?").run(ctx.groupClassId);
     }
 
-    // Gather ONLY actual logged evidence from DB
     const chordRows = db
       .prepare("SELECT * FROM chord_events WHERE room_id = ? ORDER BY created_at ASC")
       .all(roomId) as Record<string, unknown>[];
@@ -261,14 +320,16 @@ export async function POST(
       chatHighlights: msgRows.map((m) => m.body),
     });
 
-    // Save/upsert draft summary pending teacher review (never auto-shared before teacher approval!)
     const existing = db.prepare("SELECT id FROM lesson_summaries WHERE room_id = ?").get(roomId) as { id: string } | undefined;
     const summaryId = existing?.id || newId("sum");
-    const primaryStudentId = ctx.studentId || (
-      db
-        .prepare("SELECT user_id FROM class_participants WHERE room_id = ? AND role_in_room = 'student' LIMIT 1")
-        .get(roomId) as { user_id: string } | undefined
-    )?.user_id || null;
+    const primaryStudentId =
+      ctx.studentId ||
+      (
+        db
+          .prepare("SELECT user_id FROM class_participants WHERE room_id = ? AND role_in_room = 'student' LIMIT 1")
+          .get(roomId) as { user_id: string } | undefined
+      )?.user_id ||
+      null;
 
     db.prepare(`
       INSERT INTO lesson_summaries (
@@ -337,7 +398,12 @@ export async function POST(
       );
     }
 
-    publishRoomEvent({ type: "class_ended", roomId, payload: { summaryId, reportUrl: `/classroom/${roomId}/report` } });
+    publishRoomEvent({
+      type: "class_ended",
+      roomId,
+      fromUserId: auth.user.id,
+      payload: { summaryId, reportUrl: `/classroom/${roomId}/report` },
+    });
 
     dispatchNotification({
       userId: ctx.teacherId,

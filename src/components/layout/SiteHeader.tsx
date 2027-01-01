@@ -12,6 +12,7 @@ import {
 } from "@phosphor-icons/react";
 import { useApp } from "@/components/providers/AppProviders";
 import { BRAND_CONFIG } from "@/lib/config/brand";
+import { getDashboardHref, getHeaderNavForRole } from "@/lib/config/navigation";
 import { UI_LOCALES, type SupportedLocale } from "@/lib/i18n";
 
 export function BrandMark({ dark = false }: { dark?: boolean }) {
@@ -70,6 +71,7 @@ export function SiteHeader() {
   const pathname = usePathname();
   const {
     user,
+    loadingAuth,
     unreadNotifications,
     locale,
     dict,
@@ -81,14 +83,9 @@ export function SiteHeader() {
   } = useApp();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const dashboardHref =
-    user?.role === "admin"
-      ? "/admin"
-      : user?.role === "teacher"
-      ? "/teacher"
-      : user?.role === "teacher_applicant"
-      ? "/apply-teacher"
-      : "/student";
+  const dashboardHref = getDashboardHref(user?.role);
+  // Wait for auth resolution before rendering role-specific nav links so teachers never flash student links
+  const navItems = loadingAuth ? [] : getHeaderNavForRole(user?.role);
 
   const activeCurrencies = config?.currencies || [
     { code: "USD", symbol: "$", fx_rate_to_usd: 1 },
@@ -98,39 +95,38 @@ export function SiteHeader() {
     { code: "INR", symbol: "₹", fx_rate_to_usd: 84.2 },
   ];
 
-  const navLinkClass = (href: string) => {
-    const active = pathname === href || (href !== "/" && pathname?.startsWith(href.split("/").slice(0, 2).join("/")));
-    return `px-3.5 py-2 rounded-full text-sm font-semibold whitespace-nowrap transition-all ${
-      active
-        ? "bg-[#F2EDFF] text-[#5030AD]"
-        : "text-[#584F6E] hover:text-[#29243A] hover:bg-[#FFF3E4]"
-    }`;
+  const isNavActive = (href: string) => {
+    const base = href.split("?")[0];
+    if (base === "/") return pathname === "/";
+    if (href.includes("?tab=")) return false;
+    return pathname === base || pathname?.startsWith(`${base}/`);
   };
 
   return (
-    <header className="sticky top-0 z-40 h-[72px] border-b border-[#EDE3D5] bg-[#FFF9F1]/90 backdrop-blur-md">
-      <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-6 min-w-0">
-          <Link href="/" className="shrink-0">
+    <header className="sticky top-0 z-40 border-b border-[#EDE3D5] bg-[#FFF9F1]/92 backdrop-blur-md">
+      <div className="h-[70px] max-w-7xl mx-auto px-4 sm:px-6 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-5 min-w-0">
+          <Link href={user ? dashboardHref : "/"} className="shrink-0">
             <BrandMark />
           </Link>
-          <nav className="hidden lg:flex items-center gap-1" aria-label="Main navigation">
-            <Link href="/teachers" className={navLinkClass("/teachers")}>
-              {dict.nav.findTeachers}
-            </Link>
-            <Link
-              href="/classroom/room_studio_live_01"
-              className={navLinkClass("/classroom/room_studio_live_01")}
-            >
-              {dict.nav.liveStudio}
-            </Link>
-            <Link href="/apply-teacher" className={navLinkClass("/apply-teacher")}>
-              {dict.nav.teachWithUs}
-            </Link>
+          <nav className="hidden lg:flex items-center gap-1" aria-label="Primary role navigation">
+            {navItems.map((item) => (
+              <Link
+                key={item.id}
+                href={item.href}
+                className={`px-3 py-2 rounded-full text-sm font-semibold whitespace-nowrap transition-all ${
+                  isNavActive(item.href)
+                    ? "bg-[#F2EDFF] text-[#5030AD]"
+                    : "text-[#584F6E] hover:text-[#29243A] hover:bg-[#FFF3E4]"
+                }`}
+              >
+                {item.label}
+              </Link>
+            ))}
           </nav>
         </div>
 
-        <div className="hidden lg:flex items-center gap-3 shrink-0">
+        <div className="hidden lg:flex items-center gap-2.5 shrink-0">
           <div className="flex items-center gap-1.5 border border-[#EDE3D5] rounded-full px-3 py-1.5 bg-white shadow-2xs">
             <Globe size={15} className="text-[#7954E8]" weight="duotone" />
             <label htmlFor="hdr-locale" className="sr-only">Language</label>
@@ -158,16 +154,16 @@ export function SiteHeader() {
             </select>
           </div>
 
-          {user ? (
+          {!loadingAuth && user ? (
             <div className="flex items-center gap-2">
               <Link
                 href={dashboardHref}
-                className="relative inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-bold text-[#5030AD] bg-[#F2EDFF] hover:bg-[#E7DDFF] transition whitespace-nowrap"
+                className="relative inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold text-[#5030AD] bg-[#F2EDFF] hover:bg-[#E7DDFF] transition whitespace-nowrap capitalize"
               >
-                <Bell size={16} weight="duotone" />
-                {dict.nav.dashboard}
+                <Bell size={15} weight="duotone" />
+                <span>{user.role.replace("_", " ")}</span>
                 {unreadNotifications > 0 && (
-                  <span className="ml-0.5 inline-flex items-center justify-center min-w-[19px] h-[19px] px-1 text-[10px] font-extrabold rounded-full bg-[#FF7185] text-white">
+                  <span className="ml-0.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-extrabold rounded-full bg-[#FF7185] text-white">
                     {unreadNotifications}
                   </span>
                 )}
@@ -182,7 +178,7 @@ export function SiteHeader() {
                 <SignOut size={17} />
               </button>
             </div>
-          ) : (
+          ) : !loadingAuth ? (
             <div className="flex items-center gap-2">
               <Link
                 href="/auth/login"
@@ -194,33 +190,35 @@ export function SiteHeader() {
                 href="/auth/register"
                 className="px-5 py-2.5 rounded-full text-sm font-bold bg-[#7954E8] hover:bg-[#5030AD] text-white shadow-sm shadow-[#7954E8]/30 active:scale-[0.97] transition whitespace-nowrap"
               >
-                {dict.nav.getStarted}
+                Get started
               </Link>
             </div>
-          )}
+          ) : null}
         </div>
 
         <button
           type="button"
           className="lg:hidden p-2 rounded-xl text-[#29243A] hover:bg-[#FFF3E4] cursor-pointer"
           onClick={() => setMobileOpen(!mobileOpen)}
-          aria-label="Toggle menu"
+          aria-label="Toggle navigation menu"
+          aria-expanded={mobileOpen}
         >
           {mobileOpen ? <X size={22} /> : <List size={22} />}
         </button>
       </div>
 
       {mobileOpen && (
-        <div className="lg:hidden absolute inset-x-0 top-[72px] bg-white border-b border-[#EDE3D5] shadow-music px-4 py-5 flex flex-col gap-2.5">
-          <Link href="/teachers" onClick={() => setMobileOpen(false)} className="px-3 py-2.5 rounded-xl text-sm font-semibold text-[#29243A] hover:bg-[#F2EDFF]">
-            {dict.nav.findTeachers}
-          </Link>
-          <Link href="/classroom/room_studio_live_01" onClick={() => setMobileOpen(false)} className="px-3 py-2.5 rounded-xl text-sm font-semibold text-[#29243A] hover:bg-[#F2EDFF]">
-            {dict.nav.liveStudio}
-          </Link>
-          <Link href="/apply-teacher" onClick={() => setMobileOpen(false)} className="px-3 py-2.5 rounded-xl text-sm font-semibold text-[#29243A] hover:bg-[#F2EDFF]">
-            {dict.nav.teachWithUs}
-          </Link>
+        <div className="lg:hidden absolute inset-x-0 top-[70px] bg-white border-b border-[#EDE3D5] shadow-music px-4 py-5 flex flex-col gap-2 z-50">
+          {navItems.map((item) => (
+            <Link
+              key={item.id}
+              href={item.href}
+              onClick={() => setMobileOpen(false)}
+              className="px-3.5 py-2.5 rounded-xl text-sm font-semibold text-[#29243A] hover:bg-[#F2EDFF]"
+            >
+              {item.label}
+            </Link>
+          ))}
           <div className="flex gap-2 pt-2 border-t border-[#EDE3D5]">
             <select
               value={locale}
@@ -242,7 +240,7 @@ export function SiteHeader() {
               <Link href={dashboardHref} onClick={() => setMobileOpen(false)} className="flex-1 text-center py-2.5 rounded-full text-sm font-bold bg-[#7954E8] text-white">
                 {dict.nav.dashboard}
               </Link>
-              <button type="button" onClick={logout} className="px-4 py-2.5 rounded-full text-sm font-semibold border border-[#EDE3D5] text-[#29243A]">
+              <button type="button" onClick={logout} className="px-4 py-2.5 rounded-full text-sm font-semibold border border-[#EDE3D5] text-[#29243A] cursor-pointer">
                 {dict.nav.signOut}
               </button>
             </div>
@@ -252,7 +250,7 @@ export function SiteHeader() {
                 {dict.nav.signIn}
               </Link>
               <Link href="/auth/register" onClick={() => setMobileOpen(false)} className="flex-1 text-center py-2.5 rounded-full text-sm font-bold bg-[#7954E8] text-white">
-                {dict.nav.getStarted}
+                Get started
               </Link>
             </div>
           )}
