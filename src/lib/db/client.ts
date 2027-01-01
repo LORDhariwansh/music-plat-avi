@@ -8,7 +8,8 @@ import { seedDatabase } from "./seed";
 let cachedDb: DatabaseSync | null = null;
 
 export function getDbPath(): string {
-  const configured = process.env.SQLITE_DB_PATH || "./data/tunebridge.db";
+  const defaultPath = process.env.VERCEL ? "/tmp/tunebridge.db" : "./data/tunebridge.db";
+  const configured = process.env.SQLITE_DB_PATH || defaultPath;
   return path.isAbsolute(configured)
     ? configured
     : path.join(process.cwd(), configured);

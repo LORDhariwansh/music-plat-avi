@@ -1,130 +1,157 @@
 -- ==============================================================================
--- TuneBridge — Performance Indexes & Row Level Security (Supabase / PostgreSQL)
+-- TuneBridge — Performance Indexes & Strict Default-Deny RLS (Supabase / Postgres)
+-- Auth Model: Custom server-side session auth (users + sessions with scrypt).
+--   All privileged reads/writes happen strictly on the server via
+--   SUPABASE_SERVICE_ROLE_KEY or the pooled Postgres DATABASE_URL/POSTGRES_URL.
+--   Therefore:
+--   - RLS is ENABLED on every table in public.
+--   - Only non-PII reference catalogs are readable by anon/authenticated.
+--   - All other tables revoke anon/authenticated privileges and carry no
+--     permissive public policies (strict default-deny via Data API).
+--   - No SECURITY DEFINER helpers are exposed in the public schema.
 -- ==============================================================================
 
--- ---------- INDEXES ----------
-CREATE INDEX idx_users_role ON users(role);
-CREATE INDEX idx_sessions_user ON sessions(user_id);
-CREATE INDEX idx_sessions_expires ON sessions(expires_at);
-CREATE INDEX idx_teacher_profiles_published ON teacher_profiles(is_published, avg_rating DESC);
-CREATE INDEX idx_teacher_applications_status ON teacher_applications(status, submitted_at DESC);
-CREATE INDEX idx_teacher_interviews_app ON teacher_interviews(application_id);
-CREATE INDEX idx_teacher_availability_teacher ON teacher_availability(teacher_id, day_of_week);
-CREATE INDEX idx_bookings_student ON class_bookings(student_id, scheduled_start_utc DESC);
-CREATE INDEX idx_bookings_teacher ON class_bookings(teacher_id, scheduled_start_utc DESC);
-CREATE INDEX idx_bookings_status ON class_bookings(status);
-CREATE INDEX idx_group_classes_start ON group_classes(scheduled_start_utc ASC) WHERE status = 'scheduled';
-CREATE INDEX idx_demo_elig_email ON demo_eligibility(normalized_email);
-CREATE INDEX idx_demo_elig_phone ON demo_eligibility(phone_hash) WHERE phone_hash IS NOT NULL;
-CREATE INDEX idx_demo_elig_ip ON demo_eligibility(device_ip_hash) WHERE device_ip_hash IS NOT NULL;
-CREATE INDEX idx_payments_student ON payments(student_id, created_at DESC);
-CREATE INDEX idx_payments_status ON payments(status);
-CREATE INDEX idx_commissions_teacher ON platform_commissions(teacher_id, created_at DESC);
-CREATE INDEX idx_payouts_teacher ON teacher_payouts(teacher_id, status);
-CREATE INDEX idx_chord_events_room ON chord_events(room_id, created_at ASC);
-CREATE INDEX idx_notes_room ON detected_musical_notes(room_id, detected_at ASC);
-CREATE INDEX idx_messages_room ON classroom_messages(room_id, created_at ASC);
-CREATE INDEX idx_summaries_student ON lesson_summaries(student_id, lesson_date DESC);
-CREATE INDEX idx_summaries_teacher ON lesson_summaries(teacher_id, lesson_date DESC);
-CREATE INDEX idx_homework_student ON homework_assignments(student_id, status);
-CREATE INDEX idx_submissions_homework ON practice_submissions(homework_id);
-CREATE INDEX idx_progress_student ON progress_records(student_id, recorded_on DESC);
-CREATE INDEX idx_reviews_teacher ON reviews(teacher_id, is_visible, created_at DESC);
-CREATE INDEX idx_notifications_user ON notifications(user_id, is_read, created_at DESC);
-CREATE INDEX idx_audit_logs_created ON audit_logs(created_at DESC);
-CREATE INDEX idx_audit_logs_entity ON audit_logs(entity_type, entity_id);
+-- ---------- PERFORMANCE & FOREIGN KEY INDEXES ----------
+CREATE INDEX IF NOT EXISTS idx_users_role ON public.users(role);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON public.sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON public.sessions(expires_at);
+CREATE INDEX IF NOT EXISTS idx_teacher_profiles_published ON public.teacher_profiles(is_published, avg_rating DESC);
+CREATE INDEX IF NOT EXISTS idx_teacher_applications_user ON public.teacher_applications(user_id);
+CREATE INDEX IF NOT EXISTS idx_teacher_applications_status ON public.teacher_applications(status, submitted_at DESC);
+CREATE INDEX IF NOT EXISTS idx_teacher_qualifications_user ON public.teacher_qualifications(teacher_user_id);
+CREATE INDEX IF NOT EXISTS idx_teacher_qualifications_app ON public.teacher_qualifications(application_id);
+CREATE INDEX IF NOT EXISTS idx_teacher_interviews_app ON public.teacher_interviews(application_id);
+CREATE INDEX IF NOT EXISTS idx_teacher_interviews_interviewer ON public.teacher_interviews(interviewer_id);
+CREATE INDEX IF NOT EXISTS idx_teacher_verifications_user ON public.teacher_verification_records(teacher_user_id);
+CREATE INDEX IF NOT EXISTS idx_teacher_availability_teacher ON public.teacher_availability(teacher_id, day_of_week);
+CREATE INDEX IF NOT EXISTS idx_packages_teacher ON public.packages(teacher_id);
+CREATE INDEX IF NOT EXISTS idx_group_classes_teacher ON public.group_classes(teacher_id);
+CREATE INDEX IF NOT EXISTS idx_group_classes_start ON public.group_classes(scheduled_start_utc ASC) WHERE status = 'scheduled';
+CREATE INDEX IF NOT EXISTS idx_bookings_student ON public.class_bookings(student_id, scheduled_start_utc DESC);
+CREATE INDEX IF NOT EXISTS idx_bookings_teacher ON public.class_bookings(teacher_id, scheduled_start_utc DESC);
+CREATE INDEX IF NOT EXISTS idx_bookings_group ON public.class_bookings(group_class_id);
+CREATE INDEX IF NOT EXISTS idx_bookings_status ON public.class_bookings(status);
+CREATE INDEX IF NOT EXISTS idx_class_participants_user ON public.class_participants(user_id);
+CREATE INDEX IF NOT EXISTS idx_class_attendance_user ON public.class_attendance(user_id);
+CREATE INDEX IF NOT EXISTS idx_recording_consents_user ON public.recording_consents(user_id);
+CREATE INDEX IF NOT EXISTS idx_demo_elig_student ON public.demo_eligibility(student_id);
+CREATE INDEX IF NOT EXISTS idx_demo_elig_email ON public.demo_eligibility(normalized_email);
+CREATE INDEX IF NOT EXISTS idx_demo_elig_phone ON public.demo_eligibility(phone_hash) WHERE phone_hash IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_demo_elig_ip ON public.demo_eligibility(device_ip_hash) WHERE device_ip_hash IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_payments_student ON public.payments(student_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_payments_teacher ON public.payments(teacher_id);
+CREATE INDEX IF NOT EXISTS idx_payments_booking ON public.payments(booking_id);
+CREATE INDEX IF NOT EXISTS idx_payments_status ON public.payments(status);
+CREATE INDEX IF NOT EXISTS idx_payment_events_payment ON public.payment_events(payment_id);
+CREATE INDEX IF NOT EXISTS idx_commissions_teacher ON public.platform_commissions(teacher_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_refunds_payment ON public.refunds(payment_id);
+CREATE INDEX IF NOT EXISTS idx_refunds_booking ON public.refunds(booking_id);
+CREATE INDEX IF NOT EXISTS idx_payouts_teacher ON public.teacher_payouts(teacher_id, status);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_student ON public.subscriptions(student_id);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_package ON public.subscriptions(package_id);
+CREATE INDEX IF NOT EXISTS idx_chord_events_room ON public.chord_events(room_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_notes_room ON public.detected_musical_notes(room_id, detected_at ASC);
+CREATE INDEX IF NOT EXISTS idx_notes_chord_event ON public.detected_musical_notes(chord_event_id);
+CREATE INDEX IF NOT EXISTS idx_messages_room ON public.classroom_messages(room_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_bookmarks_room ON public.lesson_bookmarks(room_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_whiteboard_room ON public.whiteboard_strokes(room_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_courses_teacher ON public.courses(teacher_id);
+CREATE INDEX IF NOT EXISTS idx_materials_teacher ON public.lesson_materials(teacher_id);
+CREATE INDEX IF NOT EXISTS idx_materials_course ON public.lesson_materials(course_id);
+CREATE INDEX IF NOT EXISTS idx_materials_room ON public.lesson_materials(room_id);
+CREATE INDEX IF NOT EXISTS idx_summaries_student ON public.lesson_summaries(student_id, lesson_date DESC);
+CREATE INDEX IF NOT EXISTS idx_summaries_teacher ON public.lesson_summaries(teacher_id, lesson_date DESC);
+CREATE INDEX IF NOT EXISTS idx_homework_student ON public.homework_assignments(student_id, status);
+CREATE INDEX IF NOT EXISTS idx_homework_teacher ON public.homework_assignments(teacher_id);
+CREATE INDEX IF NOT EXISTS idx_homework_summary ON public.homework_assignments(summary_id);
+CREATE INDEX IF NOT EXISTS idx_submissions_homework ON public.practice_submissions(homework_id);
+CREATE INDEX IF NOT EXISTS idx_submissions_student ON public.practice_submissions(student_id);
+CREATE INDEX IF NOT EXISTS idx_progress_student ON public.progress_records(student_id, recorded_on DESC);
+CREATE INDEX IF NOT EXISTS idx_reviews_teacher ON public.reviews(teacher_id, is_visible, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_reviews_student ON public.reviews(student_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON public.notifications(user_id, is_read, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_reports_reporter ON public.reports_and_disputes(reporter_id);
+CREATE INDEX IF NOT EXISTS idx_reports_status ON public.reports_and_disputes(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON public.audit_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_entity ON public.audit_logs(entity_type, entity_id);
+CREATE INDEX IF NOT EXISTS idx_stored_files_owner ON public.stored_files(owner_id, purpose);
 
--- ---------- HELPER ----------
-CREATE OR REPLACE FUNCTION public.is_admin() RETURNS BOOLEAN AS $$
-  SELECT EXISTS (
-    SELECT 1 FROM users WHERE id = auth.uid() AND role = 'admin' AND is_suspended = FALSE
-  );
-$$ LANGUAGE sql SECURITY DEFINER STABLE;
+-- ---------- ENABLE RLS ON ALL PUBLIC TABLES ----------
+ALTER TABLE public.instruments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.music_genres ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.languages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.currencies ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.student_profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.teacher_profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.teacher_applications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.teacher_qualifications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.teacher_interviews ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.teacher_verification_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.teacher_availability ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.student_shortlists ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.packages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.group_classes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.class_bookings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.class_participants ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.class_attendance ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.recording_consents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.demo_policies ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.trial_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.demo_eligibility ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.coupons ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payment_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.platform_commissions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.refunds ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.teacher_payouts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.subscriptions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.chord_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.detected_musical_notes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.classroom_messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.lesson_bookmarks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.whiteboard_strokes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.courses ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.lesson_materials ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.lesson_summaries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.homework_assignments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.practice_submissions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.progress_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.reviews ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.reports_and_disputes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.stored_files ENABLE ROW LEVEL SECURITY;
 
--- ---------- ENABLE RLS ----------
-ALTER TABLE users ENABLE ROW LEVEL SECURITY;
-ALTER TABLE student_profiles ENABLE ROW LEVEL SECURITY;
-ALTER TABLE teacher_profiles ENABLE ROW LEVEL SECURITY;
-ALTER TABLE teacher_applications ENABLE ROW LEVEL SECURITY;
-ALTER TABLE teacher_qualifications ENABLE ROW LEVEL SECURITY;
-ALTER TABLE teacher_interviews ENABLE ROW LEVEL SECURITY;
-ALTER TABLE class_bookings ENABLE ROW LEVEL SECURITY;
-ALTER TABLE payments ENABLE ROW LEVEL SECURITY;
-ALTER TABLE refunds ENABLE ROW LEVEL SECURITY;
-ALTER TABLE platform_commissions ENABLE ROW LEVEL SECURITY;
-ALTER TABLE teacher_payouts ENABLE ROW LEVEL SECURITY;
-ALTER TABLE trial_records ENABLE ROW LEVEL SECURITY;
-ALTER TABLE demo_eligibility ENABLE ROW LEVEL SECURITY;
-ALTER TABLE chord_events ENABLE ROW LEVEL SECURITY;
-ALTER TABLE lesson_summaries ENABLE ROW LEVEL SECURITY;
-ALTER TABLE homework_assignments ENABLE ROW LEVEL SECURITY;
-ALTER TABLE practice_submissions ENABLE ROW LEVEL SECURITY;
-ALTER TABLE progress_records ENABLE ROW LEVEL SECURITY;
-ALTER TABLE reviews ENABLE ROW LEVEL SECURITY;
-ALTER TABLE notifications ENABLE ROW LEVEL SECURITY;
-ALTER TABLE reports_and_disputes ENABLE ROW LEVEL SECURITY;
-ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
+-- ---------- LEAST-PRIVILEGE GRANTS ----------
+-- Revoke default broad access from Data API roles on every public table,
+-- then explicitly grant SELECT only on non-PII reference catalogs.
+-- All application reads/writes execute server-side using service_role or Postgres pool.
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
+GRANT USAGE ON SCHEMA public TO service_role;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
 
--- ---------- POLICIES ----------
-CREATE POLICY users_self_read ON users FOR SELECT USING (id = auth.uid() OR public.is_admin());
-CREATE POLICY users_self_update ON users FOR UPDATE USING (id = auth.uid() OR public.is_admin());
+GRANT SELECT ON public.instruments, public.music_genres, public.languages, public.currencies
+  TO anon, authenticated;
 
-CREATE POLICY student_profiles_owner ON student_profiles FOR ALL USING (user_id = auth.uid() OR public.is_admin());
+-- ---------- PUBLIC READ POLICIES FOR NON-PII CATALOGS ----------
+CREATE POLICY instruments_public_read
+  ON public.instruments FOR SELECT
+  TO anon, authenticated
+  USING (true);
 
-CREATE POLICY teacher_profiles_public_read ON teacher_profiles FOR SELECT
-  USING (is_published = TRUE OR user_id = auth.uid() OR public.is_admin());
-CREATE POLICY teacher_profiles_owner_update ON teacher_profiles FOR UPDATE
-  USING (user_id = auth.uid() OR public.is_admin());
+CREATE POLICY music_genres_public_read
+  ON public.music_genres FOR SELECT
+  TO anon, authenticated
+  USING (true);
 
-CREATE POLICY teacher_apps_owner_or_admin ON teacher_applications FOR SELECT
-  USING (user_id = auth.uid() OR public.is_admin());
-CREATE POLICY teacher_apps_insert ON teacher_applications FOR INSERT
-  WITH CHECK (user_id = auth.uid());
-CREATE POLICY teacher_apps_admin_update ON teacher_applications FOR UPDATE
-  USING (public.is_admin());
+CREATE POLICY languages_public_read
+  ON public.languages FOR SELECT
+  TO anon, authenticated
+  USING (true);
 
-CREATE POLICY bookings_participant_read ON class_bookings FOR SELECT
-  USING (student_id = auth.uid() OR teacher_id = auth.uid() OR public.is_admin());
-
-CREATE POLICY payments_owner_read ON payments FOR SELECT
-  USING (student_id = auth.uid() OR teacher_id = auth.uid() OR public.is_admin());
-
-CREATE POLICY commissions_teacher_or_admin ON platform_commissions FOR SELECT
-  USING (teacher_id = auth.uid() OR public.is_admin());
-
-CREATE POLICY payouts_teacher_or_admin ON teacher_payouts FOR SELECT
-  USING (teacher_id = auth.uid() OR public.is_admin());
-
-CREATE POLICY trial_owner_read ON trial_records FOR SELECT
-  USING (student_id = auth.uid() OR public.is_admin());
-
-CREATE POLICY summaries_authorized_read ON lesson_summaries FOR SELECT
-  USING (
-    public.is_admin()
-    OR teacher_id = auth.uid()
-    OR (student_id = auth.uid() AND status = 'approved_shared')
-  );
-
-CREATE POLICY homework_authorized ON homework_assignments FOR SELECT
-  USING (student_id = auth.uid() OR teacher_id = auth.uid() OR public.is_admin());
-
-CREATE POLICY submissions_authorized ON practice_submissions FOR SELECT
-  USING (
-    student_id = auth.uid()
-    OR public.is_admin()
-    OR EXISTS (
-      SELECT 1 FROM homework_assignments h
-      WHERE h.id = practice_submissions.homework_id AND h.teacher_id = auth.uid()
-    )
-  );
-
-CREATE POLICY progress_owner_or_admin ON progress_records FOR SELECT
-  USING (student_id = auth.uid() OR public.is_admin());
-
-CREATE POLICY reviews_public_visible ON reviews FOR SELECT
-  USING (is_visible = TRUE OR student_id = auth.uid() OR teacher_id = auth.uid() OR public.is_admin());
-
-CREATE POLICY notifications_owner ON notifications FOR ALL
-  USING (user_id = auth.uid() OR public.is_admin());
-
-CREATE POLICY audit_logs_admin_only ON audit_logs FOR SELECT USING (public.is_admin());
+CREATE POLICY currencies_active_public_read
+  ON public.currencies FOR SELECT
+  TO anon, authenticated
+  USING (is_active = TRUE);

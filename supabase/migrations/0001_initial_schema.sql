@@ -4,7 +4,7 @@
 -- Pair with 0002_rls_and_indexes.sql for indexes and Row Level Security.
 -- ==============================================================================
 
-CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+CREATE EXTENSION IF NOT EXISTS "pgcrypto" WITH SCHEMA extensions;
 
 -- ---------- ENUM TYPES ----------
 CREATE TYPE user_role AS ENUM ('student', 'teacher_applicant', 'teacher', 'admin');
@@ -185,6 +185,7 @@ CREATE TABLE teacher_qualifications (
   institution TEXT NOT NULL,
   year_awarded INT,
   document_storage_key TEXT,
+  document_original_name TEXT,
   verified_status TEXT NOT NULL DEFAULT 'pending' CHECK (verified_status IN ('pending', 'verified', 'rejected')),
   verified_by UUID REFERENCES users(id),
   verified_at TIMESTAMPTZ
@@ -320,7 +321,8 @@ CREATE TABLE class_attendance (
   first_joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   total_seconds INT NOT NULL DEFAULT 0,
-  status TEXT NOT NULL DEFAULT 'present' CHECK (status IN ('present', 'late', 'absent'))
+  status TEXT NOT NULL DEFAULT 'present' CHECK (status IN ('present', 'late', 'absent')),
+  UNIQUE (room_id, user_id)
 );
 
 CREATE TABLE recording_consents (
@@ -517,6 +519,14 @@ CREATE TABLE lesson_bookmarks (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+CREATE TABLE whiteboard_strokes (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  room_id TEXT NOT NULL,
+  user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+  stroke_json JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- ---------- COURSES, MATERIALS, SUMMARIES, HOMEWORK & PROGRESS ----------
 CREATE TABLE courses (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -540,6 +550,7 @@ CREATE TABLE lesson_materials (
   title TEXT NOT NULL,
   material_type TEXT NOT NULL CHECK (material_type IN ('pdf', 'sheet_music', 'audio', 'exercise', 'link')),
   storage_key TEXT,
+  original_filename TEXT,
   external_url TEXT,
   is_downloadable BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -665,5 +676,19 @@ CREATE TABLE audit_logs (
   entity_id TEXT NOT NULL,
   metadata_json JSONB NOT NULL DEFAULT '{}'::jsonb,
   ip_hash TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE stored_files (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  purpose TEXT NOT NULL CHECK (purpose IN ('qualification', 'photo', 'material', 'practice_submission')),
+  original_name TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  size_bytes BIGINT NOT NULL CHECK (size_bytes > 0),
+  disk_filename TEXT NOT NULL,
+  storage_bucket TEXT,
+  storage_path TEXT,
+  is_private BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

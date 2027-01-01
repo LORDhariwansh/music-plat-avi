@@ -2,6 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { getDb, newId } from "@/lib/db/client";
+import {
+  downloadFromSupabaseStorage,
+  parseSupabaseStorageRef,
+  uploadToSupabaseStorage,
+} from "@/lib/supabase/storage";
 
 const ALLOWED_EXTENSIONS = new Set([
   ".pdf", ".png", ".jpg", ".jpeg", ".webp",
@@ -12,7 +17,8 @@ const ALLOWED_EXTENSIONS = new Set([
 const MAX_BYTES = 25 * 1024 * 1024; // 25MB
 
 export function getUploadDir(): string {
-  const raw = process.env.UPLOAD_STORAGE_DIR || "./data/uploads";
+  const defaultDir = process.env.VERCEL ? "/tmp/uploads" : "./data/uploads";
+  const raw = process.env.UPLOAD_STORAGE_DIR || defaultDir;
   const dir = path.isAbsolute(raw) ? raw : path.join(process.cwd(), raw);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   return dir;
@@ -33,9 +39,25 @@ export async function saveUploadedFile(params: {
     throw new Error(`Unsupported file type (${ext || "unknown"}).`);
   }
 
-  const diskFilename = `${crypto.randomUUID()}${ext}`;
+  const isPrivate = params.isPrivate !== false;
+  const contentType = params.file.type || "application/octet-stream";
   const buffer = Buffer.from(await params.file.arrayBuffer());
-  fs.writeFileSync(path.join(getUploadDir(), diskFilename), buffer);
+  const storageProvider = (process.env.STORAGE_PROVIDER || "local").toLowerCase();
+
+  let diskFilename = `${crypto.randomUUID()}${ext}`;
+  if (storageProvider === "supabase") {
+    const safeOwner = params.ownerId.replace(/[^a-zA-Z0-9_-]/g, "_");
+    const objectPath = `${params.purpose}/${safeOwner}/${diskFilename}`;
+    const uploaded = await uploadToSupabaseStorage({
+      buffer,
+      objectPath,
+      contentType,
+      isPrivate,
+    });
+    diskFilename = uploaded.ref;
+  } else {
+    fs.writeFileSync(path.join(getUploadDir(), diskFilename), buffer);
+  }
 
   const id = newId("file");
   const db = getDb();
@@ -47,16 +69,28 @@ export async function saveUploadedFile(params: {
     params.ownerId,
     params.purpose,
     orig,
-    params.file.type || "application/octet-stream",
+    contentType,
     params.file.size,
     diskFilename,
-    params.isPrivate === false ? 0 : 1
+    isPrivate ? 1 : 0
   );
 
   return {
     id,
     originalName: orig,
-    mimeType: params.file.type || "application/octet-stream",
+    mimeType: contentType,
     sizeBytes: params.file.size,
   };
+}
+
+export async function readUploadedFileBytes(
+  diskFilename: string
+): Promise<Buffer | null> {
+  const supabaseRef = parseSupabaseStorageRef(diskFilename);
+  if (supabaseRef) {
+    return downloadFromSupabaseStorage(supabaseRef.bucket, supabaseRef.objectPath);
+  }
+  const fullPath = path.join(getUploadDir(), path.basename(diskFilename));
+  if (!fs.existsSync(fullPath)) return null;
+  return fs.readFileSync(fullPath);
 }

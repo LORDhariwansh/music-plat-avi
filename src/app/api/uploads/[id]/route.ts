@@ -1,9 +1,7 @@
-import fs from "node:fs";
-import path from "node:path";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db/client";
 import { getSessionUser } from "@/lib/auth/session";
-import { getUploadDir } from "@/lib/providers/storage";
+import { readUploadedFileBytes } from "@/lib/providers/storage";
 
 export async function GET(
   req: Request,
@@ -44,12 +42,11 @@ export async function GET(
     }
   }
 
-  const fullPath = path.join(getUploadDir(), path.basename(file.disk_filename));
-  if (!fs.existsSync(fullPath)) {
-    return NextResponse.json({ error: "File bytes missing on disk" }, { status: 404 });
+  const bytes = await readUploadedFileBytes(file.disk_filename);
+  if (!bytes) {
+    return NextResponse.json({ error: "File bytes missing in storage" }, { status: 404 });
   }
-  const bytes = fs.readFileSync(fullPath);
-  return new NextResponse(bytes, {
+  return new NextResponse(new Uint8Array(bytes), {
     status: 200,
     headers: {
       "Content-Type": file.mime_type || "application/octet-stream",
